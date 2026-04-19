@@ -19,18 +19,18 @@ type SignInRequest struct {
 func SignInHandler(w http.ResponseWriter, r *http.Request) {
 	password := os.Getenv("TODO_PASSWORD")
 	if password == "" {
-		writeError(w, "Аутентификация не требуется")
+		writeError(w, http.StatusBadRequest, "Аутентификация не требуется")
 		return
 	}
 
 	var req SignInRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "Ошибка десериализации JSON")
+		writeError(w, http.StatusBadRequest, "Ошибка десериализации JSON")
 		return
 	}
 
 	if req.Password != password {
-		writeError(w, "Неверный пароль")
+		writeError(w, http.StatusUnauthorized, "Неверный пароль")
 		return
 	}
 
@@ -41,11 +41,11 @@ func SignInHandler(w http.ResponseWriter, r *http.Request) {
 
 	tokenString, err := token.SignedString([]byte(jwtSecret))
 	if err != nil {
-		writeError(w, "Ошибка создания токена")
+		writeError(w, http.StatusInternalServerError, "Ошибка создания токена")
 		return
 	}
 
-	writeJSON(w, map[string]string{"token": tokenString})
+	writeJSON(w, http.StatusOK, map[string]string{"token": tokenString})
 }
 
 func Auth(next http.HandlerFunc) http.HandlerFunc {

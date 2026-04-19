@@ -18,6 +18,7 @@ func main() {
 		fmt.Printf("Ошибка инициализации БД: %v\n", err)
 		os.Exit(1)
 	}
+	defer db.Close()
 
 	port := getPort()
 

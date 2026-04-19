@@ -1,0 +1,17 @@
+# Binaries
+server
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Database
+*.db
+
+# IDE
+.idea/
+
+# OS
+.DS_Store

@@ -2,6 +2,7 @@ package nextdate
 
 import (
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -20,38 +21,46 @@ func NextDate(now time.Time, dstart string, repeat string) (string, error) {
 	}
 
 	if strings.HasPrefix(repeat, "d ") {
-		return handleDayRule(date, repeat)
+		return handleDayRule(now, date, repeat)
 	}
 	if repeat == "y" {
-		return handleYearRule(date)
+		return handleYearRule(now, date)
 	}
 	if strings.HasPrefix(repeat, "w ") {
-		return handleWeekRule(date, repeat)
+		return handleWeekRule(now, date, repeat)
 	}
 	if strings.HasPrefix(repeat, "m ") {
-		return handleMonthRule(date, repeat)
+		return handleMonthRule(now, date, repeat)
 	}
 	return "", errors.New("unknown repeat rule")
 }
 
-func handleDayRule(date time.Time, repeat string) (string, error) {
+func handleDayRule(now, date time.Time, repeat string) (string, error) {
 	parts := strings.Split(repeat, " ")
 	if len(parts) != 2 {
 		return "", errors.New("invalid day rule")
 	}
 	ndays, err := strconv.Atoi(parts[1])
-	if err != nil || ndays <= 0 {
+	if err != nil || ndays <= 0 || ndays > 400 {
 		return "", errors.New("invalid day count")
 	}
-	return date.AddDate(0, 0, ndays).Format(dateFormat), nil
-}
 
-func handleYearRule(date time.Time) (string, error) {
-	next := date.AddDate(1, 0, 0)
+	next := date.AddDate(0, 0, ndays)
+	for !next.After(now) {
+		next = next.AddDate(0, 0, ndays)
+	}
 	return next.Format(dateFormat), nil
 }
 
-func handleWeekRule(date time.Time, repeat string) (string, error) {
+func handleYearRule(now, date time.Time) (string, error) {
+	next := date.AddDate(1, 0, 0)
+	for !next.After(now) {
+		next = next.AddDate(1, 0, 0)
+	}
+	return next.Format(dateFormat), nil
+}
+
+func handleWeekRule(now, date time.Time, repeat string) (string, error) {
 	parts := strings.Split(repeat, " ")
 	if len(parts) != 2 {
 		return "", errors.New("invalid week rule")
@@ -69,7 +78,7 @@ func handleWeekRule(date time.Time, repeat string) (string, error) {
 		days = append(days, d)
 	}
 
-	next := date
+	next := now
 	for i := 1; i <= 7; i++ {
 		next = next.AddDate(0, 0, 1)
 		wday := int(next.Weekday())
@@ -85,30 +94,94 @@ func handleWeekRule(date time.Time, repeat string) (string, error) {
 	return "", errors.New("no matching weekday found")
 }
 
-func handleMonthRule(date time.Time, repeat string) (string, error) {
+func handleMonthRule(now, date time.Time, repeat string) (string, error) {
 	parts := strings.Split(repeat, " ")
 	if len(parts) < 2 {
 		return "", errors.New("invalid month rule")
 	}
-	monthdays := strings.Split(parts[1], ",")
-	if len(monthdays) == 0 {
+
+	dayStrs := strings.Split(parts[1], ",")
+	if len(dayStrs) == 0 {
 		return "", errors.New("no monthdays specified")
 	}
 	var days []int
-	for _, md := range monthdays {
+	for _, md := range dayStrs {
 		d, err := strconv.Atoi(md)
-		if err != nil || d < 1 || d > 31 {
+		if err != nil || d == 0 || d < -2 || d > 31 {
 			return "", errors.New("invalid monthday")
 		}
 		days = append(days, d)
 	}
 
-	next := date.AddDate(0, 1, 0)
-	for _, d := range days {
-		if d <= daysInMonth(next.Year(), next.Month()) {
-			return time.Date(next.Year(), next.Month(), d, 0, 0, 0, 0, time.UTC).Format(dateFormat), nil
+	var months []int
+	if len(parts) >= 3 {
+		monthStrs := strings.Split(parts[2], ",")
+		for _, ms := range monthStrs {
+			m, err := strconv.Atoi(ms)
+			if err != nil || m < 1 || m > 12 {
+				return "", errors.New("invalid month")
+			}
+			months = append(months, m)
 		}
 	}
+
+	startDate := date
+	if !date.After(now) {
+		startDate = now
+	}
+
+	endDate := now.AddDate(2, 0, 0)
+
+	currentMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, time.UTC)
+
+	for currentMonth.Before(endDate) || currentMonth.Equal(endDate) {
+		year := currentMonth.Year()
+		month := int(currentMonth.Month())
+
+		if len(months) > 0 {
+			monthValid := false
+			for _, m := range months {
+				if month == m {
+					monthValid = true
+					break
+				}
+			}
+			if !monthValid {
+
+				currentMonth = time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC)
+				continue
+			}
+		}
+
+		daysThisMonth := daysInMonth(year, time.Month(month))
+		actualDays := make([]int, 0)
+		for _, d := range days {
+			actual := d
+			if d < 0 {
+				actual = daysThisMonth + d + 1
+			}
+			if actual >= 1 && actual <= daysThisMonth {
+				actualDays = append(actualDays, actual)
+			}
+		}
+
+		if len(actualDays) == 0 {
+			currentMonth = time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC)
+			continue
+		}
+
+		sort.Ints(actualDays)
+
+		for _, day := range actualDays {
+			candidate := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+			if candidate.After(now) && candidate.After(date) {
+				return candidate.Format(dateFormat), nil
+			}
+		}
+
+		currentMonth = time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC)
+	}
+
 	return "", errors.New("no valid monthday found")
 }
 
